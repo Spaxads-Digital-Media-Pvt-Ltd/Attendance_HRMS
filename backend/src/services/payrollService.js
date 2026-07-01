@@ -75,6 +75,18 @@ function isConfigured(config, endpoint) {
 }
 
 async function callPayroll(eventName, employee, options = {}) {
+  // Interns are tracked locally only — never send their attendance to Bharat
+  // Payroll. This covers check-in, check-out and the nightly auto-checkout.
+  if (employee.role === 'intern') {
+    return {
+      intern: true,
+      ok: true,
+      event: eventName,
+      employee: resolveEmployeeNumber(employee),
+      timestamp: new Date().toISOString(),
+    };
+  }
+
   const config = await getConfig();
   const endpoints = { ...DEFAULT_ENDPOINTS, ...(config.payroll_endpoints || {}) };
   const endpoint = endpoints[eventName];

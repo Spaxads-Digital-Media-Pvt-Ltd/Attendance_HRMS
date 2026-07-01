@@ -120,6 +120,9 @@ export default function EmployeesTab() {
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
 
+  // Interns have no Employee ID / Bharat Payroll ref and aren't sent to Bharat Payroll.
+  const isIntern = form.role === 'intern';
+
   // ---- Bulk import ----
   function parseBulk(text) {
     const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
@@ -203,7 +206,7 @@ export default function EmployeesTab() {
                 <tr key={emp.id}>
                   <td>{emp.name}</td>
                   <td>{emp.email}</td>
-                  <td>{emp.emp_id}</td>
+                  <td>{emp.emp_id || <span className="muted">—</span>}</td>
                   <td>
                     <span className={`badge ${emp.role === 'admin' ? 'badge-admin' : ''}`}>
                       {emp.role}
@@ -300,8 +303,13 @@ export default function EmployeesTab() {
                 <input type="email" value={form.email} onChange={set('email')} required />
               </label>
               <label>
-                Employee ID
-                <input value={form.emp_id} onChange={set('emp_id')} required />
+                Employee ID{' '}
+                {isIntern && <span className="muted">(optional for interns)</span>}
+                <input
+                  value={form.emp_id}
+                  onChange={set('emp_id')}
+                  required={!isIntern}
+                />
               </label>
               <label>
                 Password {editingId && <span className="muted">(leave blank to keep)</span>}
@@ -312,19 +320,22 @@ export default function EmployeesTab() {
                   required={!editingId}
                 />
               </label>
-              <label>
-                Bharat Payroll ref
-                <input
-                  value={form.payroll_employee_ref}
-                  onChange={set('payroll_employee_ref')}
-                  placeholder="payroll_employee_ref"
-                />
-              </label>
+              {!isIntern && (
+                <label>
+                  Bharat Payroll ref
+                  <input
+                    value={form.payroll_employee_ref}
+                    onChange={set('payroll_employee_ref')}
+                    placeholder="payroll_employee_ref"
+                  />
+                </label>
+              )}
               <label>
                 Role
                 <select value={form.role} onChange={set('role')}>
                   <option value="employee">employee</option>
                   <option value="admin">admin</option>
+                  <option value="intern">intern</option>
                 </select>
               </label>
               <label className="checkbox-row">

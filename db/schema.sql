@@ -12,11 +12,11 @@ create table if not exists public.employees (
   id                   uuid primary key default gen_random_uuid(),
   name                 text not null,
   email                text not null unique,
-  emp_id               text not null unique,
+  emp_id               text unique,                -- optional for interns (no payroll id)
   password_hash        text not null,
   payroll_employee_ref text,                       -- Bharat Payroll identifier
   role                 text not null default 'employee'
-                         check (role in ('employee', 'admin')),
+                         check (role in ('employee', 'admin', 'intern')),
   work_from_home       boolean not null default false,  -- WFH: exempt from office-IP check
   must_change_password boolean not null default true,   -- force own password on first login
   created_at           timestamptz not null default now()

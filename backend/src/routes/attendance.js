@@ -57,6 +57,19 @@ async function getActiveSession(employeeId) {
   return data;
 }
 
+// GET /api/attendance/ip-status?ip=<reported-ip>
+// Tells the employee panel whether the given IP (captured at login) matches the
+// office allowlist, so it can enable/disable check-in/out. Never returns the
+// list itself. Behind a trusted proxy the server-detected IP is used instead.
+router.get('/ip-status', requireAuth, async (req, res, next) => {
+  try {
+    const status = await officeIpStatus(req, req.query.ip);
+    return res.json(status);
+  } catch (err) {
+    return next(err);
+  }
+});
+
 // GET /api/attendance/status -> active session (for restoring the timer on refresh)
 router.get('/status', requireAuth, async (req, res, next) => {
   try {
