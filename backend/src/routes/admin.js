@@ -32,7 +32,7 @@ function todayDate() {
 // Validates one employee row and returns the DB insert object (password hashed).
 // Throws an Error with a clear message when the row is invalid.
 async function buildEmployeeInsert(row) {
-  const { name, email, emp_id, password, payroll_employee_ref, role } = row || {};
+  const { name, email, emp_id, password, payroll_employee_ref, role, department } = row || {};
   const isIntern = role === 'intern';
   // Interns don't need an Employee ID (they're tracked locally, never sent to
   // Bharat Payroll); everyone else does.
@@ -57,6 +57,7 @@ async function buildEmployeeInsert(row) {
     // Interns are not sent to Bharat Payroll, so they carry no payroll ref.
     payroll_employee_ref: isIntern ? null : payroll_employee_ref || null,
     role: role || 'employee',
+    department: department ? String(department).trim() : null,
     work_from_home: Boolean(row.work_from_home),
     // Admin-provided password is temporary; the employee sets their own on first login.
     must_change_password: true,
@@ -166,10 +167,12 @@ router.put('/employees/:id', async (req, res, next) => {
       payroll_employee_ref,
       role,
       work_from_home,
+      department,
     } = req.body || {};
 
     const update = {};
     if (name !== undefined) update.name = name;
+    if (department !== undefined) update.department = department ? String(department).trim() : null;
     // Blank emp_id is stored as null (interns may have none).
     if (emp_id !== undefined) update.emp_id = emp_id ? String(emp_id).trim() : null;
     if (payroll_employee_ref !== undefined)

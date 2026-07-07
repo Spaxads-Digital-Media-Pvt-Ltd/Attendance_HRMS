@@ -5,6 +5,7 @@ import Login from './pages/Login.jsx';
 import Dashboard from './pages/Dashboard.jsx';
 import Admin from './pages/Admin.jsx';
 import SetPassword from './pages/SetPassword.jsx';
+import EmployeeTraining from './pages/EmployeeTraining.jsx';
 
 // Does this logged-in employee belong on the current portal/subdomain?
 function portalAllows(role) {
@@ -71,8 +72,15 @@ function Header() {
         <span className="brand-name">Spaxads Digital Media Pvt Ltd</span>
       </div>
       <nav className="nav">
-        {/* Admins manage only; employees check in/out. Each sees just their area. */}
-        {isAdmin ? <Link to="/admin"></Link> : <Link to="/">Dashboard</Link>}
+        {/* Admins manage only; employees check in/out + watch training. */}
+        {isAdmin ? (
+          <Link to="/admin"></Link>
+        ) : (
+          <>
+            <Link to="/">Dashboard</Link>
+            <Link to="/training">Training Videos</Link>
+          </>
+        )}
       </nav>
       <div className="header-right">
         <span className="avatar">{(employee.name || '?').charAt(0).toUpperCase()}</span>
@@ -111,6 +119,14 @@ export default function App() {
             element={
               <RequireAuth>
                 <HomeRoute />
+              </RequireAuth>
+            }
+          />
+          <Route
+            path="/training"
+            element={
+              <RequireAuth>
+                <EmployeeTraining />
               </RequireAuth>
             }
           />

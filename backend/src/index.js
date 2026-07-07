@@ -6,6 +6,7 @@ import authRoutes from './routes/auth.js';
 import attendanceRoutes from './routes/attendance.js';
 import adminRoutes from './routes/admin.js';
 import beaconRoutes from './routes/beacon.js';
+import trainingRoutes from './routes/training.js';
 import { beaconPageHtml } from './beaconPage.js';
 import { startAutoCheckoutCron } from './jobs/autoCheckout.js';
 
@@ -44,6 +45,7 @@ app.use('/api/auth', authRoutes);
 app.use('/api/attendance', attendanceRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/beacon', beaconRoutes);
+app.use('/api/training', trainingRoutes);
 
 // 404 for unknown API routes.
 app.use('/api', (req, res) => {

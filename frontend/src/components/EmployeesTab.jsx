@@ -8,6 +8,7 @@ const EMPTY = {
   password: '',
   payroll_employee_ref: '',
   role: 'employee',
+  department: '',
   work_from_home: false,
 };
 
@@ -57,6 +58,7 @@ export default function EmployeesTab() {
       password: '',
       payroll_employee_ref: emp.payroll_employee_ref || '',
       role: emp.role,
+      department: emp.department || '',
       work_from_home: Boolean(emp.work_from_home),
     });
     setError('');
@@ -330,6 +332,10 @@ export default function EmployeesTab() {
                   />
                 </label>
               )}
+              <label>
+                Department <span className="muted">(optional; used for training assignment)</span>
+                <input value={form.department} onChange={set('department')} placeholder="e.g. Sales" />
+              </label>
               <label>
                 Role
                 <select value={form.role} onChange={set('role')}>

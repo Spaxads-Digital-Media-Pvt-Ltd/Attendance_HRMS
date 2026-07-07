@@ -1,22 +1,38 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import {
+  createContext,
+  useContext,
+  useEffect,
+  useState,
+  useCallback,
+  useRef,
+} from 'react';
 import {
   api,
   getToken,
   setToken,
   setLoginIp,
-  getLoginAt,
   setLoginAt,
 } from './api.js';
 import { getPublicIp } from './publicIp.js';
 
 const AuthContext = createContext(null);
 
-// Employees are auto-logged-out this long after login (admins are exempt).
-const EMPLOYEE_SESSION_MS = 5 * 60 * 1000;
+// Employees are logged out after this much INACTIVITY (no interaction and no
+// video playing). Any activity — mouse, keyboard, touch, or a playing training
+// video — resets the countdown. Admins are exempt entirely.
+const INACTIVITY_LOGOUT_MS = 5 * 60 * 1000;
+// How often we check whether the inactivity window has elapsed.
+const IDLE_CHECK_MS = 15 * 1000;
 
 export function AuthProvider({ children }) {
   const [employee, setEmployee] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  // Inactivity tracking. lastActivityRef is the last time the user (or a playing
+  // video) was active. holdsRef counts active "holds" (e.g. a video playing) that
+  // suppress logout regardless of idle time.
+  const lastActivityRef = useRef(Date.now());
+  const holdsRef = useRef(0);
 
   const loadMe = useCallback(async () => {
     if (!getToken()) {
@@ -47,9 +63,9 @@ export function AuthProvider({ children }) {
     });
     setToken(token);
     setEmployee(employee);
+    lastActivityRef.current = Date.now();
     // For employees, capture the public IP now (matched against the office
-    // allowlist for check-in/out) and stamp the login time for the 5-min
-    // auto-logout. Admins are exempt from both.
+    // allowlist for check-in/out). Admins are exempt from IP + auto-logout.
     if (employee.role === 'admin') {
       setLoginIp(null);
       setLoginAt(null);
@@ -71,22 +87,64 @@ export function AuthProvider({ children }) {
     setEmployee(null);
   }, []);
 
-  // Auto-logout employees 5 minutes after login (surviving refresh via the
-  // stored login time). This also clears the locally stored IP via logout().
+  // Marks the session as active right now (call on genuine user intent, e.g. a
+  // playing video's timeupdate). Exposed via context.
+  const registerActivity = useCallback(() => {
+    lastActivityRef.current = Date.now();
+  }, []);
+
+  // Opens a "hold" that fully prevents auto-logout (e.g. while a video plays),
+  // even if the mouse never moves. Returns a release function; always release it.
+  const beginSessionHold = useCallback(() => {
+    holdsRef.current += 1;
+    lastActivityRef.current = Date.now();
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      holdsRef.current = Math.max(0, holdsRef.current - 1);
+      lastActivityRef.current = Date.now();
+    };
+  }, []);
+
+  // Inactivity-based auto-logout for employees. Real interaction and active
+  // holds keep the session alive; only true idleness ends it.
   useEffect(() => {
     if (!employee || employee.role === 'admin') return undefined;
-    const loginAt = getLoginAt() || Date.now();
-    const remaining = EMPLOYEE_SESSION_MS - (Date.now() - loginAt);
-    if (remaining <= 0) {
-      logout();
-      return undefined;
-    }
-    const t = setTimeout(logout, remaining);
-    return () => clearTimeout(t);
+
+    const bump = () => {
+      lastActivityRef.current = Date.now();
+    };
+    const activityEvents = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'click'];
+    activityEvents.forEach((ev) =>
+      window.addEventListener(ev, bump, { passive: true })
+    );
+
+    const interval = setInterval(() => {
+      if (holdsRef.current > 0) return; // a video (or other hold) is active
+      if (Date.now() - lastActivityRef.current >= INACTIVITY_LOGOUT_MS) {
+        logout();
+      }
+    }, IDLE_CHECK_MS);
+
+    return () => {
+      activityEvents.forEach((ev) => window.removeEventListener(ev, bump));
+      clearInterval(interval);
+    };
   }, [employee, logout]);
 
   return (
-    <AuthContext.Provider value={{ employee, loading, login, logout, reload: loadMe }}>
+    <AuthContext.Provider
+      value={{
+        employee,
+        loading,
+        login,
+        logout,
+        reload: loadMe,
+        registerActivity,
+        beginSessionHold,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

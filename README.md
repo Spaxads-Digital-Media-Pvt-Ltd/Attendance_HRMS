@@ -167,9 +167,63 @@ IP as seen by the backend.
 **Stub mode** (`PAYROLL_STUB_MODE=true`, the default) returns a fake success so the
 full check-in/out flow works without hitting the real API.
 
+## Training Video Module
+
+An admin uploads training videos and assigns them (to everyone, a department, or
+specific people); employees watch them in a **locked player**; admins track who
+completed what.
+
+### Setup
+
+1. **DB:** run [`db/migration_training_videos.sql`](db/migration_training_videos.sql)
+   in the Supabase SQL editor (after `schema.sql`). It adds `training_videos`,
+   `video_assignments`, `video_progress` and an `employees.department` column.
+2. **S3:** create a **private** S3 bucket and fill the AWS block in
+   `backend/.env` (`AWS_REGION`, `AWS_S3_BUCKET`, `AWS_ACCESS_KEY_ID`,
+   `AWS_SECRET_ACCESS_KEY`). Videos are never public — the backend serves them via
+   short-lived presigned URLs. Set the bucket's max object size / your plan to
+   allow `TRAINING_MAX_UPLOAD_MB` (default 500). For direct browser→S3 CORS you
+   don't need anything: uploads go **through** the backend.
+3. `npm install` in `backend/` (adds `@aws-sdk/*` + `multer`) and restart.
+
+### How it works
+
+- **Admin → "Training Videos" tab:** upload (drag & drop, MP4/WebM/MOV, progress
+  bar, auto thumbnail + duration captured client-side), see per-video
+  assigned/completed counts, archive/delete, and open **Analytics** (summary
+  cards, per-employee completion table, department/status/date filters, CSV export).
+- **Employee → "Training Videos" menu:** pending vs completed cards; the player is
+  **unskippable** (can't seek past the furthest point genuinely watched), capped at
+  **1.5×**, auto-pauses on tab switch, resumes where they left off, and blocks the
+  same video playing in two tabs. Completion fires at **95%** watched.
+- **Enforcement:** the client locks are UX deterrents; the **server is the source
+  of truth**. `POST /api/training/progress/update` clamps forward progress to what
+  real 1.5×-max playback could achieve since the last heartbeat, so completion
+  can't be faked by scripting the API or using devtools. Admins watch unrestricted
+  and their views are not tracked.
+- **Sessions:** the employee auto-logout is now **inactivity-based** (resets on
+  interaction) and is fully suppressed while a video is playing, so long videos
+  aren't cut off mid-watch.
+
+### API
+
+```
+POST   /api/training/videos/upload          (admin, multipart) upload + assign
+GET    /api/training/videos                 (admin) list with counts
+PUT    /api/training/videos/:id             (admin) edit / archive
+DELETE /api/training/videos/:id             (admin) delete + remove S3 objects
+GET    /api/training/analytics/:id          (admin) completion analytics
+GET    /api/training/analytics/:id/export   (admin) CSV
+GET    /api/training/videos/assigned        (employee) my assigned videos
+GET    /api/training/videos/:id/play        (employee) presigned URL + saved progress
+POST   /api/training/progress/update        (employee) watch-progress heartbeat
+```
+
 ## Security notes
 
 - Passwords hashed with bcrypt; password hashes never leave the backend.
+- Training videos live in a private S3 bucket; the browser only ever gets
+  short-lived presigned URLs, and video completion is validated server-side.
 - The Bharat Payroll API key is stored server-side and is never returned to the
   client (the admin panel only shows whether a key is set).
 - Supabase service role key and other secrets come from environment variables;

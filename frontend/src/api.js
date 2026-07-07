@@ -33,6 +33,42 @@ export function setLoginAt(ts) {
   else localStorage.removeItem(LOGIN_AT_KEY);
 }
 
+// Uploads multipart/form-data (e.g. a training video) with progress reporting.
+// Uses XMLHttpRequest because fetch can't report upload progress. `onProgress`
+// receives a 0–100 percentage.
+export function apiUpload(path, formData, { onProgress } = {}) {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', `/api${path}`);
+    const token = getToken();
+    if (token) xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+
+    xhr.upload.onprogress = (e) => {
+      if (onProgress && e.lengthComputable) {
+        onProgress(Math.round((e.loaded / e.total) * 100));
+      }
+    };
+    xhr.onload = () => {
+      let data = null;
+      try {
+        data = xhr.responseText ? JSON.parse(xhr.responseText) : null;
+      } catch {
+        data = { raw: xhr.responseText };
+      }
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve(data);
+      } else {
+        const error = new Error((data && data.error) || `Upload failed (${xhr.status})`);
+        error.status = xhr.status;
+        error.data = data;
+        reject(error);
+      }
+    };
+    xhr.onerror = () => reject(new Error('Network error during upload'));
+    xhr.send(formData);
+  });
+}
+
 export async function api(path, { method = 'GET', body, auth = true, headers: extraHeaders } = {}) {
   const headers = { ...(extraHeaders || {}) };
   if (body !== undefined) headers['Content-Type'] = 'application/json';
