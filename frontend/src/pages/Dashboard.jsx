@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useCallback } from 'react';
 import { api } from '../api.js';
 import { getPublicIp } from '../publicIp.js';
+import { useAuth } from '../auth.jsx';
 
 const NINE_HOURS_SECONDS = 32400; // 9 * 60 * 60
 
@@ -22,17 +23,25 @@ function formatTime(iso) {
 }
 
 export default function Dashboard() {
+  const { employee } = useAuth();
   const [active, setActive] = useState(null); // open session or null
   const [sessions, setSessions] = useState([]); // today's sessions
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
+  // Whether the IP captured at login matches the office allowlist. Starts true
+  // (optimistic) and is confirmed against the server; WFH employees are exempt.
+  const [ipAllowed, setIpAllowed] = useState(true);
+  const [ipMessage, setIpMessage] = useState('');
 
   // Offset between server clock and this browser, so the timer stays accurate
   // even if the local clock is skewed. (serverNow - clientNow) in ms.
   const clockOffsetRef = useRef(0);
   const tickRef = useRef(null);
+  // Id of the currently open session, so a lightweight re-sync can tell whether
+  // anything actually changed before doing a full reload.
+  const activeIdRef = useRef(null);
 
   const computeElapsed = useCallback((session) => {
     if (!session) return 0;
@@ -51,6 +60,7 @@ export default function Dashboard() {
         clockOffsetRef.current = new Date(serverTime).getTime() - Date.now();
       }
       setActive(active);
+      activeIdRef.current = active?.id || null;
       setSessions(sessions);
       setElapsed(active ? computeElapsed(active) : 0);
     } catch (err) {
@@ -64,14 +74,92 @@ export default function Dashboard() {
     loadState();
   }, [loadState]);
 
-  // Re-sync with the server periodically so changes made elsewhere (e.g. an
-  // admin checking this employee out) are reflected here without a manual reload.
+  // Match the employee's CURRENT public IP against the office allowlist. WFH
+  // employees are exempt (the server lets them check in from anywhere). This is
+  // just the button gate — the server re-checks the live IP on every check-in/out.
   useEffect(() => {
-    const t = setInterval(() => {
-      loadState();
-    }, 15000);
-    return () => clearInterval(t);
-  }, [loadState]);
+    if (employee?.work_from_home) {
+      setIpAllowed(true);
+      setIpMessage('');
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const ip = await getPublicIp();
+        const { enforced, ok, clientIp } = await api(
+          `/attendance/ip-status?ip=${encodeURIComponent(ip || '')}`
+        );
+        if (cancelled) return;
+        if (!enforced || ok) {
+          setIpAllowed(true);
+          setIpMessage('');
+        } else {
+          setIpAllowed(false);
+          setIpMessage(
+            `Your current IP (${clientIp || 'unknown'}) is not the office network, so check-in/out is disabled. Connect to the office network, or ask an admin to enable Work From Home.`
+          );
+        }
+      } catch {
+        // On error, don't block the UI — the server still enforces the rule.
+        if (!cancelled) setIpAllowed(true);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [employee]);
+
+  // Lightweight periodic re-sync. The timer itself ticks locally, so we only
+  // need to catch changes made elsewhere (e.g. an admin checking this employee
+  // out). We fetch just /status (one request) and only do a full reload — to
+  // refresh today's history — when the open session actually changed.
+  const resync = useCallback(async () => {
+    try {
+      const { active, serverTime } = await api('/attendance/status');
+      if (serverTime) {
+        clockOffsetRef.current = new Date(serverTime).getTime() - Date.now();
+      }
+      const newId = active?.id || null;
+      if (newId !== activeIdRef.current) {
+        activeIdRef.current = newId;
+        setActive(active);
+        setElapsed(active ? computeElapsed(active) : 0);
+        const { sessions } = await api('/attendance/today');
+        setSessions(sessions);
+      }
+    } catch {
+      // Ignore transient errors; the next tick will retry.
+    }
+  }, [computeElapsed]);
+
+  // Poll every 60s, and only while the tab is visible — a backgrounded tab
+  // stops polling entirely and re-syncs once when the user returns.
+  useEffect(() => {
+    let timer = null;
+    const start = () => {
+      if (!timer) timer = setInterval(resync, 60000);
+    };
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else {
+        resync();
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [resync]);
 
   // Drive the live timer once per second while checked in.
   useEffect(() => {
@@ -90,6 +178,7 @@ export default function Dashboard() {
     setBusy(true);
     setError('');
     try {
+      // Always match the CURRENT public IP against the office allowlist.
       const client_ip = await getPublicIp();
       await api('/attendance/check-in', { method: 'POST', body: { client_ip } });
       await loadState();
@@ -122,6 +211,7 @@ export default function Dashboard() {
   return (
     <div className="dashboard">
       {error && <div className="alert alert-error">{error}</div>}
+      {!ipAllowed && ipMessage && <div className="alert alert-error">{ipMessage}</div>}
 
       <section className="card timer-card">
         <div className="timer-label">
@@ -145,14 +235,14 @@ export default function Dashboard() {
           <button
             className="btn btn-primary"
             onClick={handleCheckIn}
-            disabled={busy || isCheckedIn}
+            disabled={busy || isCheckedIn || !ipAllowed}
           >
             Check In
           </button>
           <button
             className="btn btn-danger"
             onClick={handleCheckOut}
-            disabled={busy || !isCheckedIn}
+            disabled={busy || !isCheckedIn || !ipAllowed}
           >
             Check Out
           </button>

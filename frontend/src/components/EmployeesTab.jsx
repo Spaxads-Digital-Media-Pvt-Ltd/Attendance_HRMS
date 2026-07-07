@@ -8,6 +8,7 @@ const EMPTY = {
   password: '',
   payroll_employee_ref: '',
   role: 'employee',
+  department: '',
   work_from_home: false,
 };
 
@@ -57,6 +58,7 @@ export default function EmployeesTab() {
       password: '',
       payroll_employee_ref: emp.payroll_employee_ref || '',
       role: emp.role,
+      department: emp.department || '',
       work_from_home: Boolean(emp.work_from_home),
     });
     setError('');
@@ -119,6 +121,9 @@ export default function EmployeesTab() {
   }
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  // Interns have no Employee ID / Bharat Payroll ref and aren't sent to Bharat Payroll.
+  const isIntern = form.role === 'intern';
 
   // ---- Bulk import ----
   function parseBulk(text) {
@@ -203,7 +208,7 @@ export default function EmployeesTab() {
                 <tr key={emp.id}>
                   <td>{emp.name}</td>
                   <td>{emp.email}</td>
-                  <td>{emp.emp_id}</td>
+                  <td>{emp.emp_id || <span className="muted">—</span>}</td>
                   <td>
                     <span className={`badge ${emp.role === 'admin' ? 'badge-admin' : ''}`}>
                       {emp.role}
@@ -300,8 +305,13 @@ export default function EmployeesTab() {
                 <input type="email" value={form.email} onChange={set('email')} required />
               </label>
               <label>
-                Employee ID
-                <input value={form.emp_id} onChange={set('emp_id')} required />
+                Employee ID{' '}
+                {isIntern && <span className="muted">(optional for interns)</span>}
+                <input
+                  value={form.emp_id}
+                  onChange={set('emp_id')}
+                  required={!isIntern}
+                />
               </label>
               <label>
                 Password {editingId && <span className="muted">(leave blank to keep)</span>}
@@ -312,19 +322,26 @@ export default function EmployeesTab() {
                   required={!editingId}
                 />
               </label>
+              {!isIntern && (
+                <label>
+                  Bharat Payroll ref
+                  <input
+                    value={form.payroll_employee_ref}
+                    onChange={set('payroll_employee_ref')}
+                    placeholder="payroll_employee_ref"
+                  />
+                </label>
+              )}
               <label>
-                Bharat Payroll ref
-                <input
-                  value={form.payroll_employee_ref}
-                  onChange={set('payroll_employee_ref')}
-                  placeholder="payroll_employee_ref"
-                />
+                Department <span className="muted">(optional; used for training assignment)</span>
+                <input value={form.department} onChange={set('department')} placeholder="e.g. Sales" />
               </label>
               <label>
                 Role
                 <select value={form.role} onChange={set('role')}>
                   <option value="employee">employee</option>
                   <option value="admin">admin</option>
+                  <option value="intern">intern</option>
                 </select>
               </label>
               <label className="checkbox-row">

@@ -4,11 +4,13 @@ import EmployeesTab from '../components/EmployeesTab.jsx';
 import ConfigTab from '../components/ConfigTab.jsx';
 import RecordsTab from '../components/RecordsTab.jsx';
 import TestApiTab from '../components/TestApiTab.jsx';
+import AdminTrainingTab from '../components/training/AdminTrainingTab.jsx';
 
 const TABS = [
   { id: 'today', label: "Today's Status" },
   { id: 'employees', label: 'Employees' },
   { id: 'records', label: 'Attendance Records' },
+  { id: 'training', label: 'Training Videos' },
   { id: 'config', label: 'Settings' },
   { id: 'test', label: 'Test API' },
 ];
@@ -34,6 +36,7 @@ export default function Admin() {
       {tab === 'today' && <TodayTab />}
       {tab === 'employees' && <EmployeesTab />}
       {tab === 'records' && <RecordsTab />}
+      {tab === 'training' && <AdminTrainingTab />}
       {tab === 'config' && <ConfigTab />}
       {tab === 'test' && <TestApiTab />}
     </div>

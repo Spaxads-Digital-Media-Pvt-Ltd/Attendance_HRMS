@@ -57,11 +57,33 @@ export default function TodayTab() {
     }
   }, []);
 
+  // Refresh every 60s so live "hours so far" stays current — but only while the
+  // tab is visible. A backgrounded tab stops polling and refreshes once on return.
   useEffect(() => {
     load();
-    // Refresh every 30s so live "hours so far" stays current.
-    const t = setInterval(load, 30000);
-    return () => clearInterval(t);
+    let timer = null;
+    const start = () => {
+      if (!timer) timer = setInterval(load, 60000);
+    };
+    const stop = () => {
+      if (timer) {
+        clearInterval(timer);
+        timer = null;
+      }
+    };
+    const onVisibility = () => {
+      if (document.hidden) stop();
+      else {
+        load();
+        start();
+      }
+    };
+    if (!document.hidden) start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [load]);
 
   const present = rows.filter((r) => r.status !== 'absent').length;

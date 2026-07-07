@@ -32,24 +32,32 @@ function todayDate() {
 // Validates one employee row and returns the DB insert object (password hashed).
 // Throws an Error with a clear message when the row is invalid.
 async function buildEmployeeInsert(row) {
-  const { name, email, emp_id, password, payroll_employee_ref, role } = row || {};
-  if (!name || !email || !emp_id || !password) {
-    throw new Error('name, email, emp_id and password are required');
+  const { name, email, emp_id, password, payroll_employee_ref, role, department } = row || {};
+  const isIntern = role === 'intern';
+  // Interns don't need an Employee ID (they're tracked locally, never sent to
+  // Bharat Payroll); everyone else does.
+  if (!name || !email || !password) {
+    throw new Error('name, email and password are required');
+  }
+  if (!isIntern && !emp_id) {
+    throw new Error('emp_id is required (unless the employee is an intern)');
   }
   if (!isEmail(email)) throw new Error(`"${email}" is not a valid email`);
   if (String(password).length < 6) {
     throw new Error('Password must be at least 6 characters');
   }
-  if (role && !['employee', 'admin'].includes(role)) {
-    throw new Error('role must be "employee" or "admin"');
+  if (role && !['employee', 'admin', 'intern'].includes(role)) {
+    throw new Error('role must be "employee", "admin" or "intern"');
   }
   return {
     name,
     email: String(email).toLowerCase().trim(),
-    emp_id: String(emp_id).trim(),
+    emp_id: emp_id ? String(emp_id).trim() : null,
     password_hash: await bcrypt.hash(String(password), 10),
-    payroll_employee_ref: payroll_employee_ref || null,
+    // Interns are not sent to Bharat Payroll, so they carry no payroll ref.
+    payroll_employee_ref: isIntern ? null : payroll_employee_ref || null,
     role: role || 'employee',
+    department: department ? String(department).trim() : null,
     work_from_home: Boolean(row.work_from_home),
     // Admin-provided password is temporary; the employee sets their own on first login.
     must_change_password: true,
@@ -151,12 +159,22 @@ router.post('/employees/bulk', async (req, res, next) => {
 // PUT /api/admin/employees/:id
 router.put('/employees/:id', async (req, res, next) => {
   try {
-    const { name, email, emp_id, password, payroll_employee_ref, role, work_from_home } =
-      req.body || {};
+    const {
+      name,
+      email,
+      emp_id,
+      password,
+      payroll_employee_ref,
+      role,
+      work_from_home,
+      department,
+    } = req.body || {};
 
     const update = {};
     if (name !== undefined) update.name = name;
-    if (emp_id !== undefined) update.emp_id = emp_id;
+    if (department !== undefined) update.department = department ? String(department).trim() : null;
+    // Blank emp_id is stored as null (interns may have none).
+    if (emp_id !== undefined) update.emp_id = emp_id ? String(emp_id).trim() : null;
     if (payroll_employee_ref !== undefined)
       update.payroll_employee_ref = payroll_employee_ref || null;
     if (work_from_home !== undefined) update.work_from_home = Boolean(work_from_home);
@@ -168,10 +186,14 @@ router.put('/employees/:id', async (req, res, next) => {
       update.email = String(email).toLowerCase().trim();
     }
     if (role !== undefined) {
-      if (!['employee', 'admin'].includes(role)) {
-        return res.status(400).json({ error: 'role must be "employee" or "admin"' });
+      if (!['employee', 'admin', 'intern'].includes(role)) {
+        return res
+          .status(400)
+          .json({ error: 'role must be "employee", "admin" or "intern"' });
       }
       update.role = role;
+      // Interns are never sent to Bharat Payroll, so drop any payroll ref.
+      if (role === 'intern') update.payroll_employee_ref = null;
     }
     if (password) {
       if (String(password).length < 6) {
@@ -535,7 +557,7 @@ router.get('/today', async (req, res, next) => {
     const { data: employees, error: empErr } = await supabase
       .from('employees')
       .select('id, name, email, emp_id')
-      .eq('role', 'employee')
+      .in('role', ['employee', 'intern'])
       .order('name', { ascending: true });
     if (empErr) throw empErr;
 
