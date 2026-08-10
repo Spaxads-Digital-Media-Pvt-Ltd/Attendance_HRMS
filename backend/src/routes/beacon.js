@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { getConfig, updateConfig } from '../services/configService.js';
-import { getClientIp } from '../middleware/ipRestriction.js';
+import { getClientIp, isPrivateOrLoopback } from '../middleware/ipRestriction.js';
 import { env } from '../config/env.js';
 
 const router = Router();
@@ -38,6 +38,15 @@ async function applyBeacon(req, res, token, reportedIp) {
 
   if (!looksLikeIp(ip)) {
     return res.status(400).json({ error: 'Could not determine a valid public IP.' });
+  }
+  // Never store a loopback/private address as the office IP — that would let the
+  // whole world in. It means the proxy isn't forwarding the real client IP.
+  if (isPrivateOrLoopback(ip)) {
+    return res.status(400).json({
+      error:
+        'Refusing to set a private/loopback IP as the office IP. The proxy is not forwarding the real client IP (check X-Forwarded-For / TRUST_PROXY).',
+      got: ip,
+    });
   }
 
   const changed = config.auto_office_ip !== ip;

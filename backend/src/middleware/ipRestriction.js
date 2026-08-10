@@ -8,6 +8,24 @@ function normalizeIp(ip) {
   return ip.trim();
 }
 
+// Loopback / private / link-local addresses must NEVER count as a valid office
+// IP. If the backend sees one of these it means the proxy isn't forwarding the
+// real client IP (X-Forwarded-For) — treating it as "office" would whitelist
+// everyone. Used both to reject bad beacon reports and to fail closed.
+export function isPrivateOrLoopback(ip) {
+  const s = normalizeIp(ip || '');
+  if (!s) return true;
+  if (s === '::1' || s === 'localhost') return true;
+  if (/^127\./.test(s)) return true; // IPv4 loopback
+  if (/^10\./.test(s)) return true; // private
+  if (/^192\.168\./.test(s)) return true; // private
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(s)) return true; // private
+  if (/^169\.254\./.test(s)) return true; // link-local
+  if (/^f[cd][0-9a-f]{2}:/i.test(s)) return true; // IPv6 unique-local
+  if (/^fe80:/i.test(s)) return true; // IPv6 link-local
+  return false;
+}
+
 // Resolves the client IP as seen by the server. When TRUST_PROXY is enabled,
 // Express has already parsed X-Forwarded-For into req.ip; otherwise this is the
 // socket address (e.g. the proxy's address, or loopback if same-host).
@@ -38,12 +56,20 @@ export function resolveAttendanceIp(req, reportedIp) {
 // check-in / check-out actions, and there is no loopback exemption — if an
 // allowlist is set, the IP must be on it.
 export async function officeIpStatus(req, reportedIp) {
-  const allowed = (await getAllowedIps()).map(normalizeIp);
+  // Loopback/private entries can never be valid office IPs — filter them out so a
+  // poisoned allowlist (e.g. a beacon that recorded 127.0.0.1) can't whitelist all.
+  const allowed = (await getAllowedIps())
+    .map(normalizeIp)
+    .filter((ip) => ip && !isPrivateOrLoopback(ip));
   const clientIp = resolveAttendanceIp(req, reportedIp);
 
-  // No allowlist configured -> attendance allowed from anywhere.
+  // No (valid) allowlist configured -> attendance allowed from anywhere.
   if (allowed.length === 0) return { enforced: false, ok: true, clientIp };
 
-  const ok = Boolean(clientIp) && allowed.includes(clientIp);
+  // Fail closed: a loopback/private client IP means the proxy isn't forwarding
+  // the real public IP, so we can't verify the office network — deny.
+  if (isPrivateOrLoopback(clientIp)) return { enforced: true, ok: false, clientIp };
+
+  const ok = allowed.includes(clientIp);
   return { enforced: true, ok, clientIp };
 }
